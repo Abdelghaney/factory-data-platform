@@ -1,0 +1,12 @@
+name: factory-data-platform
+
+services:
+ 
+
+
+networks:
+  factory-network:
+    driver: bridge
+
+volumes:
+  
