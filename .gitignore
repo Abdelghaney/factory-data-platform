@@ -40,12 +40,10 @@ temp/
 # Data: source files (data/raw/) stay local; pipeline outputs live in
 # PostgreSQL (older versions wrote them under data/ too).
 # Anchored to the project root, so tests/data/ (the CI test dataset) is kept.
-/data/
 
 # Correction templates exported or downloaded into the project root
 # (python dq.py export-template, UI downloads)
-/*.csv
-/*.xlsx
+
 
 # Local copies of the git repository (e.g. MetaFlow-DQ-backup.git)
 /*.git/
