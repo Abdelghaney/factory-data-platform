@@ -6,12 +6,6 @@ CREATE ROLE migration_user
     NOCREATEDB
     NOCREATEROLE;
 
-CREATE ROLE odoo_user
-    LOGIN
-    NOSUPERUSER
-    NOCREATEDB
-    NOCREATEROLE;
-
 CREATE ROLE airflow_user
     LOGIN
     NOSUPERUSER

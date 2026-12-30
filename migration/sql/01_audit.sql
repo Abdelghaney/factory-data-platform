@@ -30,12 +30,3 @@ CREATE TABLE IF NOT EXISTS audit.ingestion_logs (
             )
         )
 );
-
-
-CREATE UNIQUE INDEX IF NOT EXISTS
-    uq_successful_ingestion
-ON audit.ingestion_logs (
-    dataset_name,
-    file_hash
-)
-WHERE status = 'SUCCESS';

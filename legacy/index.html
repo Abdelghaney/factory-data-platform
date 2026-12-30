@@ -1,0 +1,42 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>نول | إدارة المصنع</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f3ed;color:#143834;font:16px Tahoma,Arial}header,section,nav,form{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{background:#123936;color:white;padding:18px 5%}b{font-size:26px}main{width:90%;margin:auto}article,form,.grid{background:white;border:1px solid #dedfd7;border-radius:9px;padding:17px}article{flex:1;min-width:200px}strong{display:block;font: bold 26px Arial;margin-top:9px}section,nav{margin:20px 0}button,select,input{font:inherit;padding:10px;border:1px solid #cdd6cd;border-radius:5px;background:white;color:inherit;max-width:100%}button{cursor:pointer;color:white;background:#167367;border:0}button:hover{background:#15514a}button:disabled{opacity:.4}header button{margin-right:auto;background:#efb956;color:#143834}label{display:grid;gap:7px;font-size:14px}form{align-items:end}#qty{width:100px}.grid{overflow:auto;padding:0;max-height:54vh}table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:left;font:15px Arial}td,th{padding:12px;border-bottom:1px solid #eee}th{background:#dbe9e4;position:sticky;top:0}tr:hover{background:#fff3d9}output{color:#954817}small{display:block;margin:14px 0}
+</style>
+<header><b>نـول</b> | إدارة مصنع الملابس　•　نسخة تدريبية<button id="extract">تصدير كل الجداول CSV ↓</button></header>
+<main><section><article>عدد الفواتير<strong id="num"></strong></article><article>إجمالي الفواتير بالجنيه شامل الضريبة<strong id="amount"></strong></article><article>رصيد الملابس بالقطعة<strong id="units"></strong></article></section>
+<form id="entry"><label>العملية<select id="op"><option value="sale">بيع وفوترة</option><option value="make">إضافة إنتاج سليم</option></select></label><label id="client">العميل<select id="customer"></select></label><label>الصنف والسعر والرصيد<select id="product"></select></label><label>الكمية<input id="qty" type="number" min="1" max="100000" value="1" required></label><button>تسجيل العملية</button></form>
+<small>العمليات الجديدة بتاريخ اليوم. بيانات البداية تخص 2025. نسبة الضريبة الافتراضية للتدريب 14٪.</small><output id="msg" role="status"></output>
+<nav><select id="tbl" aria-label="الجدول"></select><input id="search" placeholder="ابحث بالكود أو الاسم"><button id="prev">السابق</button><span id="page"></span><button id="next">التالي</button></nav><div class="grid"><table dir="ltr" id="list"></table></div></main>
+<script>
+const $=id=>document.getElementById(id),get=async url=>(await fetch(url)).json()
+let offset=0,seq=0
+async function rows(){
+let i=++seq,[cols,data]=await get('/rows?t='+$('tbl').value+'&offset='+offset+'&s='+encodeURIComponent($('search').value))
+if(i!==seq)return
+$('list').replaceChildren()
+for(let row of [cols,...data.slice(0,50)]){let tr=$('list').insertRow();for(let x of row){let cell=document.createElement(row===cols?'th':'td');cell.textContent=x??'—';tr.append(cell)}}
+$('prev').disabled=!offset;$('next').disabled=data.length<=50;$('page').textContent=data.length?'صفحة '+(1+offset/50):'لا توجد نتائج'
+document.querySelector('.grid').scrollTop=0
+}
+async function refresh(){
+let d=await get('/info'),v=$('product').value
+if(!$('tbl').length){
+let names=['العملاء','المنتجات','الموردون','الخامات','أوامر الشراء','بنود الشراء','الإنتاج','أوامر البيع','بنود البيع','الفواتير','حركات المخزون']
+d.tables.forEach((t,i)=>$('tbl').add(new Option(names[i],t)))
+$('tbl').value='invoices'
+d.customers.forEach(x=>$('customer').add(new Option(x.join(' · '),x[0])))}
+$('product').replaceChildren(...d.products.map(x=>new Option(x.slice(0,4).join(' ')+' | '+x[4]+' ج | متاح '+x[5],x[0])))
+if(v)$('product').value=v
+;[...d.counts[0],d.counts[1]].forEach((x,i)=>$(['num','amount','units'][i]).textContent=x.toLocaleString('en-US'))
+await rows()}
+async function post(action){
+let r=await fetch('/'+action,{method:'POST',headers:{'X-Key':'TOKEN_HERE'},body:JSON.stringify({qty:$('qty').value,customer:$('customer').value,product:$('product').value})})
+$('msg').textContent=await r.json()
+if(r.ok&&action!='export'){$('tbl').value=action=='sale'?'invoices':'production_orders';offset=0;$('search').value='';await refresh()}}
+$('entry').onsubmit=async e=>{e.preventDefault();let b=e.submitter;b.disabled=true;try{await post($('op').value)}finally{b.disabled=false}}
+$('extract').onclick=()=>post('export')
+$('op').onchange=()=>$('client').style.display=$('op').value=='sale'?'grid':'none'
+$('prev').onclick=()=>{offset-=50;rows()};$('next').onclick=()=>{offset+=50;rows()}
+$('tbl').onchange=()=>{$('search').value='';offset=0;rows()};$('search').oninput=()=>{offset=0;rows()}
+refresh()
+</script></html>

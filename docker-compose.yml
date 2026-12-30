@@ -30,6 +30,24 @@ services:
       start_period: 20s
 
 
+  legacy:
+    build: ./legacy
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      LEGACY_PORT: ${LEGACY_PORT:-8765}
+      PGHOST: postgres
+      PGDATABASE: legacy_db
+      PGUSER: legacy_user
+      PGPASSWORD: ${LEGACY_PASSWORD:?Set LEGACY_PASSWORD}
+    volumes:
+      - ./data/nool/exports:/exports
+    ports:
+      - "127.0.0.1:${LEGACY_PORT:-8765}:8765"
+    networks: [factory-network]
+    restart: unless-stopped
+
 networks:
   factory-network:
     driver: bridge
