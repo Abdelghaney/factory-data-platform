@@ -24,7 +24,7 @@ Only the two local services are deployed. Existing odoo_db is dormant.
 - airflow_db is reserved for orchestration. Bronze ingestion runs on demand. Scheduling and warehouse transformations are pending.
 
 Do not ingest CSV copies together with live tables. The older data/raw sources were archived outside the repository.
-The old load_bronze.py targets a different schema. Do not run it against migration_db.
+Run `.venv/bin/python -m data_profiling.profile_bronze` after ingestion. Reports are saved in data/profiling/.
 Opening inventory is OPEN, output MAKE, shipments SALE. Only finished goods are tracked.
 FieldSales has 240 rows including 10 repeats, 30 overlaps and 5 unknown customers.
 Expected incremental net is EGP 305890 from 195 tickets. StockCount is as of 2025-12-31.

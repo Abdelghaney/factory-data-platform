@@ -37,7 +37,7 @@ docker compose up -d --build legacy
 .venv/bin/python -m migration.ingestion.bronze
 ```
 
-افتح [نول](http://localhost:8765). التحديث يدوي. استخدم نفس أمر التحميل كل مرة. السكربت القديم load_bronze.py وقواعد data_profiling تخص مصدر سابق.
+افتح [نول](http://localhost:8765). التحديث يدوي. استخدم نفس أمر التحميل كل مرة. لتحليل آخر تحميل شغّل `.venv/bin/python -m data_profiling.profile_bronze`.
 
 ## ابدأ المراجعة هنا
 
