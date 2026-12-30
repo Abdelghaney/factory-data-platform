@@ -1,12 +1,13 @@
 """Run with .venv/bin/python -m migration.ingestion.bronze"""
 from pathlib import Path
-import hashlib, io, json, uuid, os
+import hashlib, io, json, uuid, os, logging, time
 from collections import Counter
 import psycopg
 from openpyxl import load_workbook
 from migration.utils.db import get_connection
 
 ROOT = Path(__file__).resolve().parents[2]
+log = logging.getLogger('bronze')
 TABLES = """customers products suppliers materials purchase_orders purchase_lines
 production_orders sales_orders sales_lines invoices inventory_movements""".split()
 BOOKS = {
@@ -14,6 +15,15 @@ BOOKS = {
     'stock_count': ('StockCount', 'count_date product_id physical_qty', 2),
     'customer_updates': ('CustomerUpdates', 'customer_id city approved_on', 1)
 }
+
+def setup_logging():
+    folder = ROOT/'logs'
+    folder.mkdir(exist_ok=True)
+    logging.basicConfig(
+        level=logging.INFO,
+        format='%(asctime)s %(levelname)-7s %(message)s',
+        handlers=[logging.StreamHandler(),
+                  logging.FileHandler(folder/'bronze.log', encoding='utf-8')])
 
 def encode(values):
     return json.dumps(values, ensure_ascii=False, separators=(',',':'))
@@ -64,6 +74,8 @@ def prepare(db,t,cols):
 
 def load(db,src,t,batch,path):
     excel = t in BOOKS
+    started = time.perf_counter()
+    log.info('%s: reading %s', t, path)
     cols,rows,width,filehash = sheet(t) if excel else source_table(src,t)
     prepare(db,t,cols)
     prior = dict(db.execute(f'select _source_key,_row_hash from bronze.{t}_current'))
@@ -103,7 +115,10 @@ def load(db,src,t,batch,path):
         source_row_count=%s,loaded_row_count=%s,inserted_count=%s,updated_count=%s,
         deleted_count=%s,unchanged_count=%s,finished_at=clock_timestamp() where batch_id=%s""",
         (filehash or digest.hexdigest(),n,written,counts['I'],counts['U'],counts['D'],counts['same'],batch))
-    print(t,n,written,flush=True)
+    log.info('%s: rows=%d inserted=%d updated=%d deleted=%d unchanged=%d (%.1fs)',
+        t, n, counts['I'], counts['U'], counts['D'], counts['same'], time.perf_counter()-started)
+    if counts['D']:
+        log.warning('%s: %d rows disappeared from the source', t, counts['D'])
 
 def main():
     run = uuid.uuid4()
@@ -112,9 +127,13 @@ def main():
         q = db.execute
         if not q('select pg_try_advisory_lock(89054213)').fetchone()[0]:
             raise RuntimeError('Another Bronze run is active')
+        log.info('Run %s started', run)
         with db.transaction():
             for f in sorted((ROOT/'migration/sql').glob('0[123]_*.sql')):
                 q(f.read_text())
+            stale = q("select count(*) from audit.runs where status='RUNNING'").fetchone()[0]
+            if stale:
+                log.warning('%d earlier interrupted run(s) will be marked FAILED', stale)
             q("""update audit.ingestion_logs set status='FAILED',finished_at=now(),error_message='Interrupted'
                  where status='RUNNING' and run_id in (select run_id from audit.runs where status='RUNNING')""")
             q("update audit.runs set status='FAILED',finished_at=now(),error_message='Interrupted' where status='RUNNING'")
@@ -126,7 +145,6 @@ def main():
                 jobs[t] = batch,path
                 q("""insert into audit.ingestion_logs(batch_id,run_id,dataset_name,source_file,status)
                     values(%s,%s,%s,%s,'RUNNING')""",(batch,run,t,path))
-        print('Run',run,'| dataset source_rows written',flush=True)
         t = 'connection'
         try:
             with psycopg.connect(host=os.environ['MIGRATION_DB_HOST'],port=os.environ['MIGRATION_DB_PORT'],
@@ -138,11 +156,20 @@ def main():
                 q("update audit.runs set status='SUCCESS',finished_at=clock_timestamp() where run_id=%s",(run,))
         except Exception as e:
             error = f'{t}: {type(e).__name__} '+(str(e) if isinstance(e,ValueError) else (getattr(e,'sqlstate',None) or ''))
+            log.error('Run %s failed at %s, data rolled back', run, t)
             with db.transaction():
                 q("update audit.runs set status='FAILED',finished_at=clock_timestamp(),error_message=%s where run_id=%s",(error,run))
                 q("update audit.ingestion_logs set status='FAILED',finished_at=clock_timestamp(),error_message=%s where run_id=%s",('Run rolled back: '+error,run))
             raise
-        print(q("select status,datasets,source_rows,written,unchanged from audit.summary where run_id=%s",(run,)).fetchone())
+        status,datasets,source_rows,written,unchanged = q(
+            "select status,datasets,source_rows,written,unchanged from audit.summary where run_id=%s",(run,)).fetchone()
+        log.info('Run %s %s: datasets=%s source_rows=%s written=%s unchanged=%s',
+            run, status, datasets, source_rows, written, unchanged)
 
 if __name__ == '__main__':
-    main()
+    setup_logging()
+    try:
+        main()
+    except Exception:
+        log.exception('Bronze ingestion stopped')
+        raise SystemExit(1)
