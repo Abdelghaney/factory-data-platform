@@ -1,6 +1,6 @@
 # Factory Data Platform | دليل الفريق
 
-المشروع بيجمع بيانات مصنع نول من PostgreSQL وملفات Excel وبيحفظ التغييرات في Bronze داخل migration_db. التنفيذ الحالي يشمل Bronze وAudit وتحليل البيانات وتقييم الجودة. بناء جداول Silver هو المرحلة التالية.
+المشروع بيجمع بيانات مصنع نول من PostgreSQL وملفات Excel وبيحفظ التغييرات في Bronze داخل migration_db. التنفيذ الحالي يشمل Bronze وAudit وتحليل البيانات وتقييم الجودة. تم نشر 14 جدولًا في Silver.
 
 ## لو عندك قاعدة المشروع بالفعل
 
@@ -9,6 +9,7 @@
 ```bash
 .venv/bin/python -m migration.ingestion.bronze
 .venv/bin/python -m migration.quality.quality
+.venv/bin/python -m migration.silver.run
 .venv/bin/python -m data_profiling.profile_bronze
 ```
 
@@ -36,6 +37,7 @@ docker compose up -d --wait postgres
 docker compose up -d --build legacy
 .venv/bin/python -m migration.ingestion.bronze
 .venv/bin/python -m migration.quality.quality
+.venv/bin/python -m migration.silver.run
 .venv/bin/python -m data_profiling.profile_bronze
 ```
 
@@ -79,3 +81,13 @@ FROM bronze.field_sales_current GROUP BY ticket HAVING count(*) > 1;
 ```
 
 الاختبار ينسخ مدخلات التدريب في مجلد مؤقت ويستخدم مشروع Compose مستقل بمنافذ وكلمات سر مؤقتة. يراجع التأسيس وواجهة نول والتحميل الكامل وإعادة التشغيل ونتائج الجودة والتقارير، وبعدها يجرّب الإضافة والتعديل والحذف على النسخة المؤقتة. في النهاية ينظف موارد التجربة. مفيش نشر تلقائي. عند تغيير بيانات التدريب أو قواعد الجودة عمدًا، راجع التوقعات الرقمية داخل الاختبار قبل تعديلها.
+
+## نشر Silver
+
+نفذ `.venv/bin/python -m migration.silver.run` بعد تقييم الجودة. يقرأ [التشغيل](migration/silver/run.py) [تحويل العملاء](migration/silver/customers.sql) وتعريفات باقي الجداول و[فحوص العلاقات](migration/silver/relationships.sql) وينشر التغييرات في معاملة واحدة. استخدم [استعلامات المراجعة](migration/silver/review.sql) على migration_db.
+
+كل صف يمثّل مصدرًا وكود عميل. استخدم is_active للقراءة الحالية. عند تعذر حسم المدينة وحدها، يظل العميل متاحًا مع city فارغة وraw_city الأصلية وحالة REVIEW. يحتفظ dq_run_id على العميل بالتقييم وقت آخر تغيير، ويسجّل audit.customer_publications كل نشر ناجح حتى لو لم تتغير القيم.
+
+[المطابقة](migration/silver/reconciliation.sql) بتعرض صافي الفواتير والمبيعات الخارجية كل مصدر لوحده وفروق الجرد حتى تاريخ العد. راجع audit.silver_publications لكل تشغيل. changed_rows يشمل التعطيل، وexcluded_rows يحسب الفرق بين المصدر والصفوف النشطة. عند مراجعة تاريخيْن، سجلات Silver الثابتة بتشير لآخر قرار غيّر الصف.
+
+كل جدول له مفتاح من المصدر وكود السجل. الجرد يستخدم تاريخ العد والصنف. تقرأ العملية اللقطة كاملة وتكتب الفروق فقط. الحالات المقبولة هي READY، بالإضافة إلى المراجعة الخاصة بالمدينة أو فرق الجرد. يتم استبعاد باقي الحالات وتوابع المستندات غير المكتملة. فشل مطابقة الحركات بالمستندات يوقف الدفعة كلها. عند الاستعلام عن الحالة الحالية استخدم is_active.

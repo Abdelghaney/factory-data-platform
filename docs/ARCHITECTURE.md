@@ -19,9 +19,9 @@ Only the two local services are deployed. Existing odoo_db is dormant.
 - NOOL → legacy_db.public (11 operational tables). migration_user reads them.
 - Department Excel files alongside legacy_db → migration_db.bronze + audit.
 - Current quality evaluation: mapping.aliases → audit.dq_decisions → quarantine and reconciliation views.
-- Planned: publish validated rows to silver, carrying source keys and lineage.
-- silver → odoo_ready → import files for the Odoo team.
-- silver → extract_user → factory_dw.raw → staging → intermediate → dimensions/facts → marts → Power BI.
+- Run `.venv/bin/python -m migration.silver.run` after quality to publish all 14 tables atomically. Use is_active for current rows. Review audit.silver_publications.
+- Planned: silver → odoo_ready → import files for the Odoo team.
+- Planned: silver → extract_user → factory_dw.raw → staging → intermediate → dimensions/facts → marts → Power BI.
 - airflow_db is reserved for orchestration. Bronze ingestion runs on demand. Scheduling and warehouse transformations are pending.
 
 Do not ingest CSV copies together with live tables. The older data/raw sources were archived outside the repository.

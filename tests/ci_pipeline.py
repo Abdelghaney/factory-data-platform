@@ -77,6 +77,33 @@ def run(work):
             module("migration.quality.quality")
             counts = dict(db.execute("SELECT decision,count(*) FROM audit.dq_current GROUP BY 1"))
             check(counts, dict(READY=114302, REVIEW=30, REJECT=6, DUPLICATE=10, OVERLAP=30))
+            for inserted, unchanged in [(4746, 0), (0, 4746)]:
+                module("migration.silver.run")
+                check(db.execute("""
+                    SELECT inserted, updated, unchanged, ready, review
+                    FROM audit.customer_publications ORDER BY publication_id DESC LIMIT 1
+                """).fetchone(), (inserted, 0, unchanged, 4724, 22))
+            check(db.execute("""
+                SELECT count(*), count(*) FILTER (WHERE city_source='EXCEL'),
+                       count(*) FILTER (WHERE quality_status='REVIEW' AND city IS NULL)
+                FROM silver.customers WHERE is_active AND source_system='NOOL'
+            """).fetchone(), (4746, 12, 22))
+            check(db.execute("""
+                SELECT count(*),sum(source_rows),sum(active_rows),sum(excluded_rows),sum(changed_rows)
+                FROM audit.silver_publications GROUP BY publication_id
+                ORDER BY max(published_at) DESC LIMIT 1
+            """).fetchone(), (14,114378,114332,46,0))
+            check(db.execute("""
+                SELECT documents,net_egp FROM reconciliation.sales_net WHERE source_system='EXCEL'
+            """).fetchone(), (195,305890))
+            check(db.execute("""
+                SELECT count(*),sum(variance),sum(abs(variance))
+                FROM reconciliation.stock_variance WHERE variance<>0
+            """).fetchone(), (8,4,20))
+            check(db.execute("""
+                SELECT sum(line_total_egp)=(SELECT sum(subtotal_egp) FROM silver.invoices WHERE is_active)
+                FROM silver.sales_lines WHERE is_active
+            """).fetchone(), (True,))
             module("data_profiling.profile_bronze")
             report = json.loads((work/"data/profiling/profile.json").read_text())
             check((len(report["tables"]), len(report["columns"]), str(report["external_net"])),
@@ -87,11 +114,25 @@ def run(work):
                 src.execute("UPDATE customers SET city='CI_UPDATE' WHERE customer_id='C0001'")
                 module("migration.ingestion.bronze")
                 check(db.execute(latest).fetchone(), ("SUCCESS",14,114379,1,1,0,114377))
+                check(db.execute("SELECT count(*) FROM audit.dq_current").fetchone(), (0,))
+                module("migration.quality.quality")
+                module("migration.silver.run")
+                check(db.execute("""
+                    SELECT count(*) FROM silver.customers WHERE customer_id='CI_TEMP' AND is_active
+                """).fetchone(), (1,))
+                check(db.execute("""
+                    SELECT raw_city, city, quality_status FROM silver.customers WHERE customer_id='C0001'
+                """).fetchone(), ("CI_UPDATE",None,"REVIEW"))
                 src.execute("DELETE FROM customers WHERE customer_id='CI_TEMP'")
                 module("migration.ingestion.bronze")
                 check(db.execute(latest).fetchone(), ("SUCCESS",14,114378,0,0,1,114378))
                 check(db.execute("SELECT count(*) FROM bronze.customers_current WHERE customer_id='CI_TEMP'").fetchone(), (0,))
-        print("PASS: bootstrap, API, full load, replay, quality, profiling, insert, update, delete")
+                module("migration.quality.quality")
+                module("migration.silver.run")
+                check(db.execute("""
+                    SELECT is_active FROM silver.customers WHERE customer_id='CI_TEMP'
+                """).fetchone(), (False,))
+        print("PASS: Silver, bootstrap, API, full load, replay, quality, profiling, insert, update, delete")
     finally:
         compose("down", "--volumes", "--rmi", "local")
 
