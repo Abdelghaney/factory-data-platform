@@ -1,12 +1,11 @@
 """Run with .venv/bin/python -m migration.ingestion.bronze"""
-from pathlib import Path
-import hashlib, io, json, uuid, os, logging, time
+import hashlib, io, json, uuid, logging, time
 from collections import Counter
-import psycopg
 from openpyxl import load_workbook
+from config.paths import EXCEL_DIR, LOGS_DIR, ROOT_DIR, migration_sql_files
 from migration.utils.db import get_connection
 
-ROOT = Path(__file__).resolve().parents[2]
+
 log = logging.getLogger('bronze')
 TABLES = """customers products suppliers materials purchase_orders purchase_lines
 production_orders sales_orders sales_lines invoices inventory_movements""".split()
@@ -17,7 +16,7 @@ BOOKS = {
 }
 
 def setup_logging():
-    folder = ROOT/'logs'
+    folder = LOGS_DIR
     folder.mkdir(exist_ok=True)
     logging.basicConfig(
         level=logging.INFO,
@@ -28,9 +27,13 @@ def setup_logging():
 def encode(values):
     return json.dumps(values, ensure_ascii=False, separators=(',',':'))
 
+def excel_path(name):
+    return EXCEL_DIR / f"{BOOKS[name][0]}.xlsx"
+
+
 def sheet(name):
     title, fields, keys = BOOKS[name]
-    data = (ROOT/'data/nool/Excel'/f'{title}.xlsx').read_bytes()
+    data = excel_path(name).read_bytes()
     book = load_workbook(io.BytesIO(data), read_only=True, data_only=False)
     try:
         if book.sheetnames != [title]:
@@ -129,7 +132,7 @@ def main():
             raise RuntimeError('Another Bronze run is active')
         log.info('Run %s started', run)
         with db.transaction():
-            for f in sorted((ROOT/'migration/sql').glob('0[123]_*.sql')):
+            for f in migration_sql_files():
                 q(f.read_text())
             stale = q("select count(*) from audit.runs where status='RUNNING'").fetchone()[0]
             if stale:
@@ -140,16 +143,14 @@ def main():
             q("insert into audit.runs(run_id,status) values(%s,'RUNNING')",(run,))
             jobs = {}
             for t in [*TABLES,*BOOKS]:
-                path = 'data/nool/Excel/'+BOOKS[t][0]+'.xlsx' if t in BOOKS else 'legacy_db.public.'+t
+                path = excel_path(t).relative_to(ROOT_DIR).as_posix() if t in BOOKS else 'legacy_db.public.'+t
                 batch = uuid.uuid4()
                 jobs[t] = batch,path
                 q("""insert into audit.ingestion_logs(batch_id,run_id,dataset_name,source_file,status)
                     values(%s,%s,%s,%s,'RUNNING')""",(batch,run,t,path))
         t = 'connection'
         try:
-            with psycopg.connect(host=os.environ['MIGRATION_DB_HOST'],port=os.environ['MIGRATION_DB_PORT'],
-                    dbname='legacy_db',user=os.environ['MIGRATION_DB_USER'],
-                    password=os.environ['MIGRATION_DB_PASSWORD'],connect_timeout=10) as src,db.transaction():
+            with get_connection("legacy_db") as src, db.transaction():
                 src.execute('set transaction isolation level repeatable read read only')
                 for t,(batch,path) in jobs.items():
                     load(db,src,t,batch,path)

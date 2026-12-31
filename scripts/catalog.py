@@ -1,7 +1,8 @@
-from pathlib import Path
+from config.paths import CATALOG_DIR
+
 
 def load_catalog(db):
-    folder=Path('data/nool/catalog')
+    folder = CATALOG_DIR
     q=db.execute
     with db.transaction():
         q('lock table seed_history in exclusive mode')

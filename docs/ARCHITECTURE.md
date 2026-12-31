@@ -1,12 +1,12 @@
 # Factory Data Platform — Ubuntu
 
-Run from this directory. Set .env from .env.example with distinct passwords.
+Run all commands from the repository root, one level above docs/. Set .env from .env.example with distinct passwords.
 Keep POSTGRES_PORT and MIGRATION_DB_PORT aligned (5434). Use migration_user for migration_db.
 Source snapshots live locally in data/nool/extracts and independent inputs in data/nool/Excel.
-Keep a private backup of these ignored inputs and the database volume.
+The training inputs are tracked in Git. Keep credentials in the ignored .env file.
 
     docker compose up -d --wait postgres
-    .venv/bin/python bootstrap.py
+    .venv/bin/python -m scripts.bootstrap
     docker compose up -d --build legacy
 
 Bootstrap uses the existing admin account locally, applies schema updates to the existing volume,
@@ -18,13 +18,14 @@ Only the two local services are deployed. Existing odoo_db is dormant.
 
 - NOOL → legacy_db.public (11 operational tables). migration_user reads them.
 - Department Excel files alongside legacy_db → migration_db.bronze + audit.
-- Next phase: mapping → silver / quarantine → reconciliation.
+- Current quality evaluation: mapping.aliases → audit.dq_decisions → quarantine and reconciliation views.
+- Planned: publish validated rows to silver, carrying source keys and lineage.
 - silver → odoo_ready → import files for the Odoo team.
 - silver → extract_user → factory_dw.raw → staging → intermediate → dimensions/facts → marts → Power BI.
 - airflow_db is reserved for orchestration. Bronze ingestion runs on demand. Scheduling and warehouse transformations are pending.
 
 Do not ingest CSV copies together with live tables. The older data/raw sources were archived outside the repository.
-Run `.venv/bin/python -m data_profiling.profile_bronze` after ingestion. Reports are saved in data/profiling/.
+Run `.venv/bin/python -m migration.quality.quality` after each refresh. For profiling use `.venv/bin/python -m data_profiling.profile_bronze`. Reports are saved in data/profiling/.
 Opening inventory is OPEN, output MAKE, shipments SALE. Only finished goods are tracked.
 FieldSales has 240 rows including 10 repeats, 30 overlaps and 5 unknown customers.
 Expected incremental net is EGP 305890 from 195 tickets. StockCount is as of 2025-12-31.

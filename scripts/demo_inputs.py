@@ -1,28 +1,22 @@
 """Create synthetic inputs on a fresh checkout without connecting to PostgreSQL."""
-import random, sqlite3, csv, datetime as dt, os
-from pathlib import Path
+import random, sqlite3, csv, datetime as dt
+from contextlib import closing
 from openpyxl import Workbook
 
-target=Path(__file__).resolve().parent/'data/nool'
-if any((target/name).exists() for name in ('Excel','extracts','catalog')):
-    raise SystemExit('Existing inputs detected. Use a clean demo workspace.')
-(target/'Excel').mkdir(parents=True)
-os.chdir(target)
-db=sqlite3.connect(':memory:')
-q=db.execute
-q('pragma foreign_keys=on')
+from config.paths import CATALOG_DIR, EXCEL_DIR, EXTRACTS_DIR
+
 tables="customers products suppliers materials purchase_orders purchase_lines production_orders sales_orders sales_lines invoices inventory_movements".split()
 
-def stock(p):
+def stock(q, p):
     return q('select coalesce(sum(quantity_change),0) from inventory_movements where product_id=?',(p,)).fetchone()[0]
-def produce(date,p,n,bad):
+def produce(q, date,p,n,bad):
     k=q('insert into production_orders(production_date,product_id,produced_qty,rejected_qty) values(?,?,?,?)',(date,p,n,bad)).lastrowid
     q("insert into inventory_movements values(NULL,?,?,'MAKE',?,?)",(date,p,n,k))
-def sale(date,c,items):
+def sale(q, date,c,items):
     order=q("insert into sales_orders values(NULL,?,?,'DONE')",(date,c)).lastrowid
     net=0
     for p,n in items:
-        if stock(p)<n: raise ValueError('الرصيد غير كافٍ')
+        if stock(q, p)<n: raise ValueError('الرصيد غير كافٍ')
         price=q('select selling_price from products where product_id=?',(p,)).fetchone()[0]
         q('insert into sales_lines values(NULL,?,?,?,?,?)',(order,p,n,price,n*price))
         q("insert into inventory_movements values(NULL,?,?,'SALE',?,?)",(date,p,-n,order))
@@ -30,7 +24,8 @@ def sale(date,c,items):
     tax=round(net*.14,2)
     q('insert into invoices values(NULL,?,?,?,?,?)',(order,date,net,tax,round(net+tax,2)))
     return order
-def seed():
+def seed(db):
+    q = db.execute
     db.executescript("""
     BEGIN;
     create table customers(customer_id text primary key,customer_name text,city text,customer_type text);
@@ -67,17 +62,17 @@ def seed():
             k=q('insert into purchase_orders values(NULL,?,?)',(d,f'S{r.randint(1,12):02}')).lastrowid
             for m in r.sample(range(1,13),2):
                 q('insert into purchase_lines values(NULL,?,?,?,?)',(k,f'M{m:02}',r.randint(30,85),80+m*3))
-        for p in r.sample(products,6): produce(d,p,r.randint(36,60),r.randint(0,5))
+        for p in r.sample(products,6): produce(q, d,p,r.randint(36,60),r.randint(0,5))
         for j in range(r.randint(15,30)+(10 if d[5:7] in ('03','09') else 0)):
             items=[]
             for p in r.sample(products,r.randint(1,3)):
                 n=r.randint(1,10)
-                if stock(p)<n: produce(d,p,100,2)
+                if stock(q, p)<n: produce(q, d,p,100,2)
                 items.append((p,n))
-            sale(d,f'C{r.randint(1,300):04}',items)
+            sale(q, d,f'C{r.randint(1,300):04}',items)
     db.commit()
-def export():
-    out=Path('extracts')
+def export(q):
+    out=EXTRACTS_DIR
     out.mkdir(exist_ok=True)
     for t in tables:
         rows=q('select * from '+t)
@@ -93,19 +88,31 @@ def book(title,header,rows):
     ws.append(header.split())
     for row in rows:
         ws.append(row)
-    wb.save(Path('Excel')/(title+'.xlsx'))
+    wb.save(EXCEL_DIR/(title+'.xlsx'))
 
-seed()
-export()
-sales=list(q("""select 'WEB-'||sales_order_id,sales_order_id,order_date,customer_id,product_id,quantity,unit_price_egp
-from sales_orders join sales_lines using(sales_order_id)
-group by sales_order_id having count(*)=1 order by sales_order_id limit 30"""))
-products=list(q("select product_id,selling_price from products order by product_id"))
-for i in range(1,201):
-    p,price=products[i%80]
-    sales.append((f'OUT-{i}',None,f'{i%28+1:02}/12/2025',f'C{i:04}' if i<=195 else 'C9999',p,i%7+1,price))
-book('FieldSales','ticket legacy_order_id sale_date customer_id product_id qty price_egp',sales+sales[30:40])
-book('StockCount','count_date product_id physical_qty',
-     [('2025-12-31',p,stock(p)+([-2,3][i%2] if i<8 else 0)) for i,(p,_) in enumerate(products)])
-book('CustomerUpdates','customer_id city approved_on',
-     [(c,['القاهرة','طنطا'][i%2],'2025-12-31') for i,(c,) in enumerate(q('select customer_id from customers where city is null order by customer_id'))]+[('C9999','الجيزة','2025-12-31')])
+
+def main():
+    if any(folder.exists() for folder in (EXCEL_DIR, EXTRACTS_DIR, CATALOG_DIR)):
+        raise SystemExit("Existing inputs detected. Use a clean demo workspace.")
+    EXCEL_DIR.mkdir(parents=True)
+    with closing(sqlite3.connect(":memory:")) as db:
+        q = db.execute
+        q("pragma foreign_keys=on")
+        seed(db)
+        export(q)
+        sales=list(q("""select 'WEB-'||sales_order_id,sales_order_id,order_date,customer_id,product_id,quantity,unit_price_egp
+        from sales_orders join sales_lines using(sales_order_id)
+        group by sales_order_id having count(*)=1 order by sales_order_id limit 30"""))
+        products=list(q("select product_id,selling_price from products order by product_id"))
+        for i in range(1,201):
+            p,price=products[i%80]
+            sales.append((f'OUT-{i}',None,f'{i%28+1:02}/12/2025',f'C{i:04}' if i<=195 else 'C9999',p,i%7+1,price))
+        book('FieldSales','ticket legacy_order_id sale_date customer_id product_id qty price_egp',sales+sales[30:40])
+        book('StockCount','count_date product_id physical_qty',
+             [('2025-12-31',p,stock(q, p)+([-2,3][i%2] if i<8 else 0)) for i,(p,_) in enumerate(products)])
+        book('CustomerUpdates','customer_id city approved_on',
+             [(c,['القاهرة','طنطا'][i%2],'2025-12-31') for i,(c,) in enumerate(q('select customer_id from customers where city is null order by customer_id'))]+[('C9999','الجيزة','2025-12-31')])
+
+
+if __name__ == "__main__":
+    main()

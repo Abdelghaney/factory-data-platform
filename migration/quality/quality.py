@@ -2,7 +2,7 @@
 from collections import defaultdict, Counter
 from datetime import datetime
 from decimal import Decimal as D, InvalidOperation, ROUND_HALF_UP
-from pathlib import Path
+from config.paths import QUALITY_SQL
 from uuid import uuid4
 from psycopg.types.json import Jsonb
 from migration.utils.db import get_connection
@@ -197,7 +197,7 @@ def main():
         q=db.execute
         if not q('select pg_try_advisory_lock(89054213)').fetchone()[0]:
             raise RuntimeError('Bronze or DQ is busy')
-        q(Path(__file__).with_name('quality.sql').read_text())
+        q(QUALITY_SQL.read_text())
         last=q("select run_id,source_rows,datasets from audit.summary where status='SUCCESS' order by finished_at desc limit 1").fetchone()
         if not last or last[2]!=len(TABLES)+len(BOOKS):
             raise RuntimeError('Load all sources first')
