@@ -4,14 +4,16 @@
 
 ## لو عندك قاعدة المشروع بالفعل
 
-من جذر المشروع على Ubuntu، تأكد إن PostgreSQL شغّال وملفات Excel الثلاثة كاملة. شغّل التحميل أولًا ثم تقييم الجودة للدفعة الجديدة. لو محتاج تقرير عن الدفعة الحالية فقط، شغّل أمر التحليل وحده.
+من جذر المشروع على Ubuntu تأكد من اكتمال ملفات Excel الثلاثة ثم شغّل المايجريشن يدويًا.
 
 ```bash
-.venv/bin/python -m migration.ingestion.bronze
-.venv/bin/python -m migration.quality.quality
-.venv/bin/python -m migration.silver.run
-.venv/bin/python -m data_profiling.profile_bronze
+docker compose up -d --wait postgres
+.venv/bin/python run_pipeline.py
 ```
+
+ينفذ [run_pipeline.py](run_pipeline.py) مراحل Bronze ثم Quality ثم Silver بالترتيب. عند الفشل يتوقف بكود خروج غير صفري وتظل المراحل الناجحة محفوظة. بعد معالجة السبب أعد نفس الأمر. قفل محلي في logs يمنع تداخل تشغيلين من نفس المجلد ويتحرر عند انتهاء العملية.
+
+لإنشاء تقرير التحليل اختياريًا استخدم `.venv/bin/python -m data_profiling.profile_bronze`. تم تأجيل Airflow لمرحلة المستودع.
 
 ## أول تشغيل على جهاز جديد
 
@@ -35,10 +37,7 @@ cp .env.example .env
 docker compose up -d --wait postgres
 .venv/bin/python -m scripts.bootstrap
 docker compose up -d --build legacy
-.venv/bin/python -m migration.ingestion.bronze
-.venv/bin/python -m migration.quality.quality
-.venv/bin/python -m migration.silver.run
-.venv/bin/python -m data_profiling.profile_bronze
+.venv/bin/python run_pipeline.py
 ```
 
 افتح [نول](http://localhost:8765). التحديث يدوي. `scripts.bootstrap` مخصص للتأسيس ويضبط كلمات مرور الأدوار من ملف البيئة. استخدم أوامر التحديث أعلى الصفحة للتشغيل اليومي.
