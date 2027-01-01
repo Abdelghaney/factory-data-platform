@@ -17,7 +17,7 @@ class PipelineTests(unittest.TestCase):
         self.enterContext(patch.object(run_pipeline, "LOGS_DIR", self.folder))
 
     def test_stops_on_first_failure(self):
-        modules = ["migration.ingestion.bronze", "migration.quality.quality", "migration.silver.run"]
+        modules = ["migration.ingestion.bronze", "migration.quality.quality", "migration.silver.run", "migration.odoo.run"]
         for position, stage in enumerate(modules):
             with self.subTest(stage=stage), patch("run_pipeline.subprocess.run") as execute:
                 execute.side_effect = [subprocess.CompletedProcess([], code)

@@ -67,3 +67,7 @@ dbt/logs/
 dbt/dbt_packages/
 dbt/.user.yml
 /logs/migration.lock
+
+# Local Odoo drafts and reconciliation with source records
+/data/odoo_export/
+/docs/ODOO_RECONCILIATION.md

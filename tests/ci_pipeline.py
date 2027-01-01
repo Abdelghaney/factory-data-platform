@@ -39,7 +39,7 @@ def run(work):
                     MIGRATION_DB_NAME="migration_db", MIGRATION_DB_USER="migration_user",
                     MIGRATION_DB_PASSWORD=secrets.token_hex(24), LEGACY_PASSWORD=secrets.token_hex(24))
     env = {k:v for k,v in os.environ.items()
-           if not k.startswith(("PG", "COMPOSE_", "MIGRATION_DB_", "POSTGRES_", "LEGACY_", "PYTHONPATH"))}
+           if not k.startswith(("PG", "COMPOSE_", "MIGRATION_DB_", "POSTGRES_", "LEGACY_", "ODOO_", "PYTHONPATH"))}
     for folder in ("config", "scripts", "migration", "legacy", "docker", "data_profiling",
                    "data/nool/Excel", "data/nool/extracts", "data/nool/catalog"):
         shutil.copytree(ROOT/folder, work/folder, ignore=shutil.ignore_patterns("__pycache__", ".env"))
@@ -83,6 +83,14 @@ def run(work):
                     SELECT inserted, updated, unchanged, ready, review
                     FROM audit.customer_publications ORDER BY publication_id DESC LIMIT 1
                 """).fetchone(), (inserted, 0, unchanged, 4724, 22))
+            module("migration.odoo.run")
+            check(db.execute("SELECT count(*) FROM odoo_ready.products").fetchone(), (482,))
+            check(db.execute("SELECT external_id,error FROM audit.odoo_errors").fetchall(),
+                  [("nool.product_PRD257", "V-P2_PRICE_REVIEW")])
+            check(db.execute("SELECT records FROM odoo_ready.pending_approval WHERE scope='Field sales'").fetchone(), (195,))
+            check(db.execute("SELECT records FROM odoo_ready.pending_approval WHERE scope='Textile'").fetchone(), (16255,))
+            check(list((work/"data/odoo_export").glob("*.csv")), [])
+            check(db.execute("SELECT count(*) FROM audit.odoo_exports WHERE file_name LIKE 'pending_approval/%'").fetchone(), (28,))
             check(db.execute("""
                 SELECT count(*), count(*) FILTER (WHERE city_source='EXCEL'),
                        count(*) FILTER (WHERE quality_status='REVIEW' AND city IS NULL)

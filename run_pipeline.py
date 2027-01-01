@@ -1,4 +1,4 @@
-"""Run the NOOL migration from Bronze through Silver on Ubuntu."""
+"""Run the NOOL migration from Bronze through Odoo review on Ubuntu."""
 import fcntl
 import subprocess
 import sys
@@ -10,6 +10,7 @@ STAGES = (
     ("Bronze", "migration.ingestion.bronze"),
     ("Quality", "migration.quality.quality"),
     ("Silver", "migration.silver.run"),
+    ("Odoo review", "migration.odoo.run"),
 )
 
 
