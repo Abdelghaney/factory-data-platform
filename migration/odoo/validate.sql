@@ -1,0 +1,65 @@
+-- Invalid rows are logged and removed. A document with one bad line is held completely.
+CREATE TEMP TABLE errs (entity text, external_id text, error text) ON COMMIT DROP;
+
+-- Master data
+INSERT INTO errs SELECT 'partners', external_id, 'MISSING_NAME' FROM odoo_ready.partners WHERE coalesce(trim(name), '') = '';
+INSERT INTO errs SELECT 'partners', external_id, 'DUPLICATE_EXTERNAL_ID' FROM odoo_ready.partners GROUP BY 2 HAVING count(*) > 1;
+INSERT INTO errs SELECT 'products', external_id, 'MISSING_NAME' FROM odoo_ready.products WHERE coalesce(trim(name), '') = '';
+INSERT INTO errs SELECT 'products', external_id, 'DUPLICATE_EXTERNAL_ID' FROM odoo_ready.products GROUP BY 2 HAVING count(*) > 1;
+INSERT INTO errs SELECT 'products', external_id, 'UNKNOWN_UNIT' FROM odoo_ready.products WHERE uom_xid IS NULL;
+INSERT INTO errs SELECT 'products', external_id, 'NEGATIVE_PRICE' FROM odoo_ready.products WHERE list_price < 0 OR standard_price < 0;
+DELETE FROM odoo_ready.partners WHERE external_id IN (SELECT external_id FROM errs WHERE entity = 'partners');
+DELETE FROM odoo_ready.products WHERE external_id IN (SELECT external_id FROM errs WHERE entity = 'products');
+
+-- Lines
+INSERT INTO errs SELECT 'sales_order_lines', external_id,
+    CASE WHEN NOT EXISTS (SELECT FROM odoo_ready.products p WHERE p.external_id = l.product_xid) THEN 'MISSING_PRODUCT'
+         WHEN quantity <= 0 OR price_unit < 0 THEN 'BAD_QTY_OR_PRICE' ELSE 'LINE_TOTAL_MISMATCH' END
+FROM odoo_ready.sales_order_lines l
+WHERE NOT EXISTS (SELECT FROM odoo_ready.products p WHERE p.external_id = l.product_xid)
+   OR quantity <= 0 OR price_unit < 0 OR abs(quantity * price_unit - line_total) > 0.01;
+INSERT INTO errs SELECT 'purchase_order_lines', external_id, 'MISSING_PRODUCT_OR_BAD_VALUE'
+FROM odoo_ready.purchase_order_lines l
+WHERE NOT EXISTS (SELECT FROM odoo_ready.products p WHERE p.external_id = l.product_xid)
+   OR quantity <= 0 OR price_unit < 0 OR date_planned IS NULL;
+
+-- Headers
+INSERT INTO errs SELECT 'sales_orders', external_id, 'MISSING_CUSTOMER_LINES_OR_BAD_LINE'
+FROM odoo_ready.sales_orders o
+WHERE NOT EXISTS (SELECT FROM odoo_ready.partners p WHERE p.external_id = o.partner_xid)
+   OR NOT EXISTS (SELECT FROM odoo_ready.sales_order_lines l WHERE l.order_xid = o.external_id)
+   OR EXISTS (SELECT FROM odoo_ready.sales_order_lines l JOIN errs e
+              ON e.entity = 'sales_order_lines' AND e.external_id = l.external_id WHERE l.order_xid = o.external_id);
+INSERT INTO errs SELECT 'purchase_orders', external_id, 'MISSING_SUPPLIER_LINES_OR_BAD_LINE'
+FROM odoo_ready.purchase_orders o
+WHERE NOT EXISTS (SELECT FROM odoo_ready.partners p WHERE p.external_id = o.partner_xid)
+   OR NOT EXISTS (SELECT FROM odoo_ready.purchase_order_lines l WHERE l.order_xid = o.external_id)
+   OR EXISTS (SELECT FROM odoo_ready.purchase_order_lines l JOIN errs e
+              ON e.entity = 'purchase_order_lines' AND e.external_id = l.external_id WHERE l.order_xid = o.external_id);
+DELETE FROM odoo_ready.sales_orders WHERE external_id IN (SELECT external_id FROM errs WHERE entity = 'sales_orders');
+DELETE FROM odoo_ready.purchase_orders WHERE external_id IN (SELECT external_id FROM errs WHERE entity = 'purchase_orders');
+INSERT INTO errs SELECT 'sales_order_lines', external_id, 'HELD_WITH_ORDER' FROM odoo_ready.sales_order_lines l
+WHERE NOT EXISTS (SELECT FROM odoo_ready.sales_orders o WHERE o.external_id = l.order_xid);
+DELETE FROM odoo_ready.sales_order_lines l WHERE NOT EXISTS (SELECT FROM odoo_ready.sales_orders o WHERE o.external_id = l.order_xid);
+INSERT INTO errs SELECT 'purchase_order_lines', external_id, 'HELD_WITH_ORDER' FROM odoo_ready.purchase_order_lines l
+WHERE NOT EXISTS (SELECT FROM odoo_ready.purchase_orders o WHERE o.external_id = l.order_xid);
+DELETE FROM odoo_ready.purchase_order_lines l WHERE NOT EXISTS (SELECT FROM odoo_ready.purchase_orders o WHERE o.external_id = l.order_xid);
+
+-- Invoices
+INSERT INTO errs SELECT 'invoices', external_id, 'MISSING_ORDER_OR_TOTAL_MISMATCH'
+FROM odoo_ready.invoices i
+WHERE NOT EXISTS (SELECT FROM odoo_ready.sales_orders o WHERE o.external_id = i.order_xid)
+   OR abs(subtotal_egp + vat_amount_egp - total_egp) > 0.01
+   OR abs(round(subtotal_egp * 0.14, 2) - vat_amount_egp) > 0.01
+   OR subtotal_egp IS DISTINCT FROM
+      (SELECT sum(line_total) FROM odoo_ready.invoice_lines l WHERE l.invoice_xid = i.external_id);
+INSERT INTO errs SELECT 'invoice_lines', l.external_id, 'HELD_WITH_INVOICE' FROM odoo_ready.invoice_lines l
+WHERE l.invoice_xid IN (SELECT external_id FROM errs WHERE entity = 'invoices');
+DELETE FROM odoo_ready.invoices WHERE external_id IN (SELECT external_id FROM errs WHERE entity = 'invoices');
+DELETE FROM odoo_ready.invoice_lines l WHERE NOT EXISTS (SELECT FROM odoo_ready.invoices i WHERE i.external_id = l.invoice_xid);
+
+-- Opening stock
+INSERT INTO errs SELECT 'opening_stock', external_id, 'MISSING_PRODUCT_OR_NEGATIVE_QTY'
+FROM odoo_ready.opening_stock s
+WHERE inventory_quantity < 0 OR NOT EXISTS (SELECT FROM odoo_ready.products p WHERE p.external_id = s.product_xid);
+DELETE FROM odoo_ready.opening_stock WHERE external_id IN (SELECT external_id FROM errs WHERE entity = 'opening_stock');
