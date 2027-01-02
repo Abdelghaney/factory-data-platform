@@ -1,0 +1,16 @@
+{
+  "version": "NOOL-2025-v1",
+  "approved_by": "Project owner (simulation)",
+  "cutoff": "2025-12-31",
+  "decisions": {
+    "D1": {"status":"APPROVED","value":"Odoo 19 Community / EGP / Egypt"},
+    "D2": {"status":"APPROVED","value":"Draft only, cutover 2026-01-01"},
+    "D3": {"status":"APPROVED","value":"Physical count, 27370 units, 8 variances","stock_sha256":"1951c81ec4db178f0f4922d15905226973bf145ed62bcb48fca616c9d99b3822"},
+    "D4": {"status":"APPROVED","value":"Warehouse only for textile orders and exclusive suppliers/materials"},
+    "D5": {"status":"APPROVED","value":"195 separate field orders, pre-tax, no invoices"},
+    "D6": {"status":"APPROVED","value":"Exclude PRD257 for price review","product":"PRD257"},
+    "D7": {"status":"APPROVED","value":"Company contacts, retain missing cities with warnings"},
+    "D8": {"status":"PENDING","value":"Source sales VAT 14% accepted for simulation. Target VAT, purchase taxes, journal and income account pending"},
+    "D9": {"status":"APPROVED","value":"Historical production and inventory movements in warehouse only"}
+  }
+}

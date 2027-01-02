@@ -37,9 +37,26 @@ class OdooTests(unittest.TestCase):
         with patch.object(run, "query", records), patch.object(run, "SALES_TAX", "account.test"):
             run.export(None, self.folder)
         self.assertEqual(list(self.folder.glob("*.csv")), [])
-        for name, key, tax in [("07_textile", "textile", ""), ("07_purchase_orders", "purchase", ""),
-                               ("08_sales_orders", "sale", "account.test"), ("09_field_sales", "field", "")]:
+        for name, key, tax in [("07_purchase_orders", "purchase", ""),
+                               ("08_sales_orders", "sale", "account.test"), ("09_field_sales", "field", "account.test")]:
             path = self.folder / "pending_approval" / f"{name}_part01.csv"
             with path.open() as f:
                 row, = csv.DictReader(f)
             self.assertEqual((row["id"], row["order_line/tax_ids/id"]), (key, tax))
+
+
+    def test_profile_and_file_gates(self):
+        import json
+        from migration.odoo import approvals
+        profile = approvals.load_profile()
+        self.assertEqual(approvals.destination("01_partner_tags"), "approved")
+        self.assertEqual(approvals.destination("11_opening_stock"), "pending_approval")
+        with self.assertRaises(ValueError):
+            approvals.destination("07_textile_part01")
+        with self.assertRaises(ValueError):
+            approvals.verify_stock([], profile)
+        profile["decisions"]["D8"]["status"] = "APPROVED"
+        path = self.folder / "changed.json"
+        path.write_text(json.dumps(profile))
+        with self.assertRaises(ValueError):
+            approvals.load_profile(path)

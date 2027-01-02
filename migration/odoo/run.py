@@ -1,6 +1,8 @@
 """Build odoo_ready, validate, export CSV files and reconcile: python -m migration.odoo.run"""
 import csv
 import hashlib
+import json
+from migration.odoo import approvals
 import os
 import re
 import shutil
@@ -59,8 +61,6 @@ PURCHASE = LINE + pairs("order_line/product_qty:quantity")
 DOCUMENTS = [
     ("07_purchase_orders", "purchase_orders", "purchase_order_lines", "order_xid",
      "partner_ref IS NULL", ORDER + pairs("partner_ref:partner_ref"), PURCHASE),
-    ("07_textile", "purchase_orders", "purchase_order_lines", "order_xid",
-     "partner_ref IS NOT NULL", ORDER + pairs("partner_ref:partner_ref"), PURCHASE),
     ("08_sales_orders", "sales_orders", "sales_order_lines", "order_xid", "source_system='NOOL'", ORDER, SALE),
     ("09_field_sales", "sales_orders", "sales_order_lines", "order_xid", "source_system='EXCEL'",
      ORDER + pairs("client_order_ref:client_order_ref"), SALE),
@@ -88,13 +88,12 @@ def write(path, header, rows):
 
 
 def export(db, folder):
-    """All batches remain review drafts until target setup and business decisions are signed off."""
-    pending = folder / "pending_approval"
-    pending.mkdir()
+    for subdir in ("approved", "pending_approval", "excluded", "reports"):
+        (folder / subdir).mkdir()
     files = []
 
     def save(name, entity, columns, rows):
-        file = f"pending_approval/{name}.csv"
+        file = f"{approvals.destination(name)}/{name}.csv"
         files.append((file, entity, write(folder / file, columns, rows)))
 
     for name, table, condition, columns in FLAT:
@@ -111,7 +110,7 @@ def export(db, folder):
                f"(SELECT external_id FROM odoo_ready.{table} WHERE {condition}) h "
                f"ON h.external_id=l.{link} ORDER BY l.external_id")
         for line in query(db, sql):
-            line["sales_tax"] = SALES_TAX if name in ("08_sales_orders", "10_invoices") else ""
+            line["sales_tax"] = SALES_TAX if name in ("08_sales_orders", "09_field_sales", "10_invoices") else ""
             line["account"] = ACCOUNT
             lines.setdefault(line[link], []).append(line)
         headers = query(db, f"SELECT * FROM odoo_ready.{table} WHERE {condition} ORDER BY external_id")
@@ -125,8 +124,8 @@ def export(db, folder):
             save(f"{name}_part{part:02d}", table, columns, rows)
 
     stock = query(db, "SELECT * FROM odoo_ready.opening_stock ORDER BY external_id")
-    fields = "product_xid location_xid inventory_quantity count_date book_qty variance".split()
-    save("11_opening_stock_review", "opening_stock",
+    fields = "product_xid location_xid inventory_quantity".split()
+    save("11_opening_stock", "opening_stock",
          ["product_id/id", "location_id/id", *fields[2:]], [[r[c] for c in fields] for r in stock])
     return files
 
@@ -214,7 +213,12 @@ def reconcile(db, exported):
             SELECT coalesce(sum(amount),0) FROM before_holds b WHERE entity=%s
             AND EXISTS (SELECT FROM errs e WHERE e.entity=b.entity AND e.external_id=b.external_id)
         """, (errors,)).fetchone()[0] if rejected else 0
-        match = s_count == r_count + rejected and (s_amount or 0) == r_amount + held_amount
+        excluded, removed = db.execute("""
+            SELECT count(*), coalesce(sum(b.amount),0) FROM exclusions e
+            LEFT JOIN before_holds b USING(entity,external_id) WHERE e.entity=%s
+        """, (errors,)).fetchone()
+        match = (s_count == r_count + rejected + excluded
+                 and (s_amount or 0) == r_amount + held_amount + removed)
         stats = exported.get(entity, [0, 0, Decimal(0)])
         count = stats[index]
         match = match and count == r_count
@@ -222,13 +226,14 @@ def reconcile(db, exported):
             match = match and stats[2] == r_amount
         status = "MATCH" if match else "MISMATCH"
         ok = ok and match
-        rows.append(f"| {name} | {s_count} | {rejected} | {r_count} | {count} | {s_amount or 0} | {r_amount} | {status} |")
+        rows.append(f"| {name} | {s_count} | {excluded} | {rejected} | {r_count} | {count} | {s_amount or 0} | {removed} | {r_amount} | {status} |")
     return rows, ok
 
 
 def main():
     if len(sys.argv) > 1:
         raise SystemExit("Review-only run. Approval flags are disabled.")
+    profile = approvals.load_profile()
     export_id = uuid4()
     OUT.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=OUT.parent, prefix=".odoo-") as staging, get_connection() as db:
@@ -249,6 +254,7 @@ def main():
             db.execute((SQL / "transform.sql").read_text())
             snapshot_amounts(db)
             db.execute((SQL / "validate.sql").read_text())
+            approvals.apply_scope(db, profile, (SQL / "scope.sql").read_text())
             files = export(db, temp)
             report, ok = reconcile(db, read_back(temp, files))
             if not ok:
@@ -256,10 +262,25 @@ def main():
                 raise RuntimeError("Reconciliation mismatch: nothing was published")
             db.execute("INSERT INTO audit.odoo_errors(export_id,entity,external_id,error) "
                        "SELECT %s,entity,external_id,error FROM errs", (export_id,))
+            approvals.record(db, profile, export_id, publication[0])
+            manifest = {"export_id":str(export_id), "silver_publication":str(publication[0]),
+                        "profile":profile, "profile_sha256":approvals.PROFILE_HASH,
+                        "status":"ENGINEERING_HANDOVER_ONLY", "files":[]}
+            for path, cols, sql in [
+                ("excluded/exclusions.csv", ["entity","external_id","reason"], """
+                    SELECT * FROM exclusions UNION ALL SELECT entity,external_id,error FROM errs ORDER BY 1,2"""),
+                ("reports/inventory_variances.csv", ["product","date","physical","book","variance"], """
+                    SELECT product_xid,count_date,inventory_quantity,book_qty,variance
+                    FROM odoo_ready.opening_stock WHERE variance<>0 ORDER BY 1"""),
+            ]:
+                files.append((path, "review", write(temp/path, cols, db.execute(sql).fetchall())))
             for file, entity, count in files:
                 digest = hashlib.sha256((temp / file).read_bytes()).hexdigest()
+                manifest["files"].append(dict(file=file,rows=count,sha256=digest))
+                actor = profile["approved_by"] if entity == "opening_stock" else None
                 db.execute("INSERT INTO audit.odoo_exports(export_id,file_name,entity,rows,sha256,inventory_approved_by) "
-                           "VALUES (%s,%s,%s,%s,%s,%s)", (export_id, file, entity, count, digest, None))
+                           "VALUES (%s,%s,%s,%s,%s,%s)", (export_id, file, entity, count, digest, actor))
+            (temp / "reports/manifest.json").write_text(json.dumps(manifest, indent=2)+"\n")
             decisions = db.execute("SELECT * FROM odoo_ready.pending_approval ORDER BY 1").fetchall()
             warnings = db.execute("SELECT ref FROM odoo_ready.partners WHERE customer_rank=1 AND city IS NULL ORDER BY ref").fetchall()
             duplicate_names = db.execute("""
@@ -284,10 +305,10 @@ def main():
         REPORT.write_text("\n".join([
             "# Odoo Reconciliation Report (Silver vs odoo_ready vs CSV)", "",
             f"Export ID: `{export_id}`. Silver publication: `{publication[0]}`.", "",
-            "**REVIEW ONLY. No files approved for import.** MATCH includes held records in the source count.", "",
-            "The CSV counts include review drafts. See [approval requirements](ODOO_HANDOVER.md).", "",
-            "| Entity | Silver | Rejected | odoo_ready | CSV | Silver amount | Ready amount | Status |",
-            "|---|---|---|---|---|---|---|---|", *report, "",
+            "**Engineering sign-off NOOL-2025-v1. No import performed. D8 pending.**", "",
+            "CSV counts include approved data and pending drafts. D4 exclusions and D6 holds stay in Silver. See [approval requirements](ODOO_HANDOVER.md).", "",
+            "| Entity | Silver | Excluded | Held | In scope | CSV | Silver amount | Excluded amount | Scoped amount | Status |",
+            "|---|---|---|---|---|---|---|---|---|---|", *report, "",
             "## Held rows", "",
             *([f"- {e} / {r}: {n}" for e, r, n in errors] or ["No rows were rejected."]), "",
             *[f"- {e} / {key} / {reason}" for e,key,reason in held], "",
@@ -298,8 +319,9 @@ def main():
             f"- Missing city ({len(warnings)}): " + ", ".join(r[0] for r in warnings),
             *[f"- Shared {'customer' if rank else 'supplier'} names: {n}" for rank,n in duplicate_names],
         ]) + "\n", encoding="utf-8")
+        shutil.copyfile(REPORT, OUT / "reports/reconciliation.md")
     print("\n".join(report))
-    print(f"PENDING APPROVAL: generated {len(files)} files to {OUT}")
+    print(f"Engineering handover (D8 pending): generated {len(files)} files to {OUT}")
 
 
 if __name__ == "__main__":

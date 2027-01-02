@@ -104,25 +104,3 @@ INSERT INTO errs SELECT 'opening_stock', external_id, 'MISSING_PRODUCT_OR_NEGATI
 FROM odoo_ready.opening_stock s
 WHERE inventory_quantity IS NULL OR inventory_quantity < 0 OR count_date IS DISTINCT FROM date '2025-12-31' OR NOT EXISTS (SELECT FROM odoo_ready.products p WHERE p.external_id = s.product_xid);
 DELETE FROM odoo_ready.opening_stock WHERE external_id IN (SELECT external_id FROM errs WHERE entity = 'opening_stock');
-
--- Explicit review queue. None of these groups are released to Odoo.
-CREATE TABLE odoo_ready.pending_approval AS
-SELECT 'Customers' AS scope, count(*) AS records, NULL::numeric AS amount,
-       'D1 / D7: confirm version and company type' AS reason
-FROM odoo_ready.partners WHERE customer_rank=1
-UNION ALL SELECT 'Products', count(*), NULL, 'Confirm sales VAT external ID'
-FROM odoo_ready.products WHERE sale_ok
-UNION ALL SELECT 'Purchases', count(distinct o.external_id), sum(line_total), 'D8: purchase tax'
-FROM odoo_ready.purchase_orders o JOIN odoo_ready.purchase_order_lines l ON o.external_id=l.order_xid WHERE partner_ref IS NULL
-UNION ALL SELECT 'Textile', count(distinct o.external_id), sum(line_total), 'D4 / D8: scope and purchase tax'
-FROM odoo_ready.purchase_orders o JOIN odoo_ready.purchase_order_lines l ON o.external_id=l.order_xid WHERE partner_ref IS NOT NULL
-UNION ALL SELECT 'Sales', count(distinct o.external_id), sum(line_total), 'D2: draft policy and VAT'
-FROM odoo_ready.sales_orders o JOIN odoo_ready.sales_order_lines l ON o.external_id=l.order_xid WHERE source_system='NOOL'
-UNION ALL SELECT 'Field sales', count(distinct o.external_id), sum(line_total), 'D5: scope and tax basis'
-FROM odoo_ready.sales_orders o JOIN odoo_ready.sales_order_lines l ON o.external_id=l.order_xid WHERE source_system='EXCEL'
-UNION ALL SELECT 'Invoices', count(*), sum(total_egp), 'D2: VAT, journal, income account and status'
-FROM odoo_ready.invoices
-UNION ALL SELECT 'Physical stock', count(*), sum(inventory_quantity), 'D3: physical vs book stock'
-FROM odoo_ready.opening_stock
-UNION ALL SELECT 'Book stock', count(*), sum(book_qty), 'D3: ' || count(*) FILTER (WHERE variance<>0) || ' differences'
-FROM odoo_ready.opening_stock;

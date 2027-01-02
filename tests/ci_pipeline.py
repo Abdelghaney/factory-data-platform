@@ -84,13 +84,19 @@ def run(work):
                     FROM audit.customer_publications ORDER BY publication_id DESC LIMIT 1
                 """).fetchone(), (inserted, 0, unchanged, 4724, 22))
             module("migration.odoo.run")
-            check(db.execute("SELECT count(*) FROM odoo_ready.products").fetchone(), (482,))
+            check(db.execute("SELECT count(*) FROM odoo_ready.products").fetchone(), (434,))
             check(db.execute("SELECT external_id,error FROM audit.odoo_errors").fetchall(),
                   [("nool.product_PRD257", "V-P2_PRICE_REVIEW")])
             check(db.execute("SELECT records FROM odoo_ready.pending_approval WHERE scope='Field sales'").fetchone(), (195,))
-            check(db.execute("SELECT records FROM odoo_ready.pending_approval WHERE scope='Textile'").fetchone(), (16255,))
+            check(db.execute("SELECT count(*) FROM odoo_ready.purchase_orders").fetchone(), (730,))
+            check(db.execute("SELECT count(*) FROM silver.purchase_orders WHERE is_active").fetchone(), (16985,))
+            check(db.execute("SELECT count(*) FROM audit.migration_approvals WHERE status='APPROVED'").fetchone(), (8,))
+            check(db.execute("SELECT decision_id FROM audit.migration_approvals WHERE status='PENDING'").fetchall(), [("D8",)])
+            check(db.execute("SELECT sum(inventory_quantity) FROM odoo_ready.opening_stock").fetchone(), (27370,))
+            check(len(list((work/"data/odoo_export/approved").glob("*.csv"))), 4)
+            check(list((work/"data/odoo_export").rglob("*textile*.csv")), [])
             check(list((work/"data/odoo_export").glob("*.csv")), [])
-            check(db.execute("SELECT count(*) FROM audit.odoo_exports WHERE file_name LIKE 'pending_approval/%'").fetchone(), (28,))
+            check(db.execute("SELECT count(*) FROM audit.odoo_exports WHERE file_name LIKE 'pending_approval/%'").fetchone(), (15,))
             check(db.execute("""
                 SELECT count(*), count(*) FILTER (WHERE city_source='EXCEL'),
                        count(*) FILTER (WHERE quality_status='REVIEW' AND city IS NULL)
