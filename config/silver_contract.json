@@ -1,0 +1,403 @@
+{
+  "factory.bom": {
+    "keys": [
+      "product",
+      "component"
+    ],
+    "columns": {
+      "product": "text NOT NULL",
+      "origin": "text",
+      "component": "text NOT NULL",
+      "per_unit": "numeric",
+      "basis": "text"
+    },
+    "fk": [
+      "FOREIGN KEY (product) REFERENCES silver.product_product(id)"
+    ]
+  },
+  "factory.consumption": {
+    "keys": [
+      "job",
+      "component"
+    ],
+    "columns": {
+      "job": "text NOT NULL",
+      "component": "text NOT NULL",
+      "origin": "text",
+      "qty": "numeric"
+    },
+    "fk": [
+      "FOREIGN KEY (job) REFERENCES silver.production(id)"
+    ]
+  },
+  "factory.material": {
+    "keys": [
+      "id"
+    ],
+    "columns": {
+      "id": "text NOT NULL",
+      "name": "text NOT NULL",
+      "unit": "text NOT NULL"
+    },
+    "fk": []
+  },
+  "factory.offer": {
+    "keys": [
+      "material",
+      "supplier"
+    ],
+    "columns": {
+      "material": "text NOT NULL",
+      "supplier": "text NOT NULL",
+      "cost": "numeric"
+    },
+    "fk": [
+      "FOREIGN KEY (material) REFERENCES silver.material(id)",
+      "FOREIGN KEY (supplier) REFERENCES silver.supplier(id)"
+    ]
+  },
+  "factory.outbox": {
+    "keys": [
+      "day"
+    ],
+    "columns": {
+      "day": "date NOT NULL",
+      "scenario": "text NOT NULL",
+      "payload": "jsonb NOT NULL",
+      "created_at": "timestamptz"
+    },
+    "fk": []
+  },
+  "factory.production": {
+    "keys": [
+      "id"
+    ],
+    "columns": {
+      "id": "text NOT NULL",
+      "day": "date NOT NULL",
+      "product": "text NOT NULL",
+      "good": "integer",
+      "rejects": "integer"
+    },
+    "fk": [
+      "FOREIGN KEY (product) REFERENCES silver.product_product(id)"
+    ]
+  },
+  "factory.supplier": {
+    "keys": [
+      "id"
+    ],
+    "columns": {
+      "id": "text NOT NULL",
+      "name": "text NOT NULL"
+    },
+    "fk": []
+  },
+  "factory.textile_move": {
+    "keys": [
+      "id"
+    ],
+    "columns": {
+      "id": "text NOT NULL",
+      "day": "date",
+      "material": "text",
+      "delta": "numeric",
+      "purchase": "text",
+      "job": "text"
+    },
+    "fk": [
+      "FOREIGN KEY (job) REFERENCES silver.production(id)",
+      "FOREIGN KEY (material) REFERENCES silver.material(id)",
+      "FOREIGN KEY (purchase) REFERENCES silver.textile_purchase(id)"
+    ]
+  },
+  "factory.textile_purchase": {
+    "keys": [
+      "id"
+    ],
+    "columns": {
+      "id": "text NOT NULL",
+      "day": "date",
+      "supplier": "text",
+      "material": "text",
+      "qty": "numeric",
+      "unit_price": "numeric"
+    },
+    "fk": [
+      "FOREIGN KEY (material) REFERENCES silver.material(id)",
+      "FOREIGN KEY (material, supplier) REFERENCES silver.offer(material, supplier)",
+      "FOREIGN KEY (supplier) REFERENCES silver.supplier(id)"
+    ]
+  },
+  "factory.textile_stock": {
+    "keys": [
+      "material"
+    ],
+    "columns": {
+      "material": "text NOT NULL",
+      "qty": "numeric"
+    },
+    "fk": [
+      "FOREIGN KEY (material) REFERENCES silver.material(id)"
+    ]
+  },
+  "odoo_sim.account_account": {
+    "keys": [
+      "id"
+    ],
+    "columns": {
+      "id": "text NOT NULL",
+      "name": "text NOT NULL",
+      "account_type": "text NOT NULL"
+    },
+    "fk": []
+  },
+  "odoo_sim.account_journal": {
+    "keys": [
+      "id"
+    ],
+    "columns": {
+      "id": "text NOT NULL",
+      "name": "text NOT NULL",
+      "code": "text NOT NULL"
+    },
+    "fk": []
+  },
+  "odoo_sim.account_move": {
+    "keys": [
+      "id"
+    ],
+    "columns": {
+      "id": "text NOT NULL",
+      "move_type": "text NOT NULL",
+      "partner_id": "text NOT NULL",
+      "invoice_date": "date NOT NULL",
+      "ref": "text NOT NULL",
+      "invoice_origin": "text NOT NULL",
+      "sale_id": "text",
+      "journal_id": "text NOT NULL",
+      "state": "text NOT NULL"
+    },
+    "fk": [
+      "FOREIGN KEY (journal_id) REFERENCES silver.account_journal(id)",
+      "FOREIGN KEY (partner_id) REFERENCES silver.res_partner(id)",
+      "FOREIGN KEY (sale_id) REFERENCES silver.sale_order(id)"
+    ]
+  },
+  "odoo_sim.account_move_line": {
+    "keys": [
+      "id"
+    ],
+    "columns": {
+      "id": "text NOT NULL",
+      "move_id": "text NOT NULL",
+      "product_id": "text NOT NULL",
+      "quantity": "numeric NOT NULL",
+      "price_unit": "numeric NOT NULL",
+      "tax_id": "text NOT NULL",
+      "account_id": "text NOT NULL"
+    },
+    "fk": [
+      "FOREIGN KEY (account_id) REFERENCES silver.account_account(id)",
+      "FOREIGN KEY (move_id) REFERENCES silver.account_move(id)",
+      "FOREIGN KEY (product_id) REFERENCES silver.product_product(id)",
+      "FOREIGN KEY (tax_id) REFERENCES silver.account_tax(id)"
+    ]
+  },
+  "odoo_sim.account_tax": {
+    "keys": [
+      "id"
+    ],
+    "columns": {
+      "id": "text NOT NULL",
+      "name": "text NOT NULL",
+      "usage": "text NOT NULL",
+      "rate_pct": "numeric"
+    },
+    "fk": []
+  },
+  "odoo_sim.product_category": {
+    "keys": [
+      "id"
+    ],
+    "columns": {
+      "id": "text NOT NULL",
+      "name": "text NOT NULL"
+    },
+    "fk": []
+  },
+  "odoo_sim.product_product": {
+    "keys": [
+      "id"
+    ],
+    "columns": {
+      "id": "text NOT NULL",
+      "name": "text NOT NULL",
+      "default_code": "text NOT NULL",
+      "type": "text NOT NULL",
+      "is_storable": "boolean NOT NULL",
+      "sale_ok": "boolean NOT NULL",
+      "purchase_ok": "boolean NOT NULL",
+      "uom_id": "text NOT NULL",
+      "categ_id": "text NOT NULL",
+      "taxes_id": "text",
+      "supplier_taxes_id": "text",
+      "list_price": "numeric",
+      "standard_price": "numeric"
+    },
+    "fk": [
+      "FOREIGN KEY (categ_id) REFERENCES silver.product_category(id)",
+      "FOREIGN KEY (supplier_taxes_id) REFERENCES silver.account_tax(id)",
+      "FOREIGN KEY (taxes_id) REFERENCES silver.account_tax(id)"
+    ]
+  },
+  "odoo_sim.purchase_order": {
+    "keys": [
+      "id"
+    ],
+    "columns": {
+      "id": "text NOT NULL",
+      "name": "text NOT NULL",
+      "partner_id": "text NOT NULL",
+      "date_order": "timestamp NOT NULL",
+      "state": "text NOT NULL",
+      "partner_ref": "text"
+    },
+    "fk": [
+      "FOREIGN KEY (partner_id) REFERENCES silver.res_partner(id)"
+    ]
+  },
+  "odoo_sim.purchase_order_line": {
+    "keys": [
+      "id"
+    ],
+    "columns": {
+      "id": "text NOT NULL",
+      "order_id": "text NOT NULL",
+      "product_id": "text NOT NULL",
+      "product_qty": "numeric NOT NULL",
+      "price_unit": "numeric NOT NULL",
+      "tax_id": "text NOT NULL"
+    },
+    "fk": [
+      "FOREIGN KEY (order_id) REFERENCES silver.purchase_order(id)",
+      "FOREIGN KEY (product_id) REFERENCES silver.product_product(id)",
+      "FOREIGN KEY (tax_id) REFERENCES silver.account_tax(id)"
+    ]
+  },
+  "odoo_sim.res_partner": {
+    "keys": [
+      "id"
+    ],
+    "columns": {
+      "id": "text NOT NULL",
+      "name": "text NOT NULL",
+      "ref": "text NOT NULL",
+      "company_type": "text NOT NULL",
+      "country_id": "text NOT NULL",
+      "city": "text",
+      "state_id": "text",
+      "category_id": "text",
+      "customer_rank": "integer NOT NULL",
+      "supplier_rank": "integer NOT NULL"
+    },
+    "fk": [
+      "FOREIGN KEY (category_id) REFERENCES silver.res_partner_category(id)"
+    ]
+  },
+  "odoo_sim.res_partner_category": {
+    "keys": [
+      "id"
+    ],
+    "columns": {
+      "id": "text NOT NULL",
+      "name": "text NOT NULL"
+    },
+    "fk": []
+  },
+  "odoo_sim.sale_order": {
+    "keys": [
+      "id"
+    ],
+    "columns": {
+      "id": "text NOT NULL",
+      "name": "text NOT NULL",
+      "partner_id": "text NOT NULL",
+      "date_order": "timestamp NOT NULL",
+      "state": "text NOT NULL",
+      "client_order_ref": "text",
+      "source_system": "text NOT NULL"
+    },
+    "fk": [
+      "FOREIGN KEY (partner_id) REFERENCES silver.res_partner(id)"
+    ]
+  },
+  "odoo_sim.sale_order_line": {
+    "keys": [
+      "id"
+    ],
+    "columns": {
+      "id": "text NOT NULL",
+      "order_id": "text NOT NULL",
+      "product_id": "text NOT NULL",
+      "product_uom_qty": "numeric NOT NULL",
+      "price_unit": "numeric NOT NULL",
+      "tax_id": "text NOT NULL"
+    },
+    "fk": [
+      "FOREIGN KEY (order_id) REFERENCES silver.sale_order(id)",
+      "FOREIGN KEY (product_id) REFERENCES silver.product_product(id)",
+      "FOREIGN KEY (tax_id) REFERENCES silver.account_tax(id)"
+    ]
+  },
+  "odoo_sim.stock_location": {
+    "keys": [
+      "id"
+    ],
+    "columns": {
+      "id": "text NOT NULL",
+      "name": "text NOT NULL"
+    },
+    "fk": []
+  },
+  "odoo_sim.stock_move": {
+    "keys": [
+      "id"
+    ],
+    "columns": {
+      "id": "text NOT NULL",
+      "product_id": "text NOT NULL",
+      "date": "timestamp NOT NULL",
+      "location_id": "text NOT NULL",
+      "location_dest_id": "text NOT NULL",
+      "quantity": "numeric NOT NULL",
+      "state": "text NOT NULL",
+      "reference": "text NOT NULL",
+      "sale_line_id": "text",
+      "purchase_line_id": "text"
+    },
+    "fk": [
+      "FOREIGN KEY (location_dest_id) REFERENCES silver.stock_location(id)",
+      "FOREIGN KEY (location_id) REFERENCES silver.stock_location(id)",
+      "FOREIGN KEY (product_id) REFERENCES silver.product_product(id)",
+      "FOREIGN KEY (purchase_line_id) REFERENCES silver.purchase_order_line(id)",
+      "FOREIGN KEY (sale_line_id) REFERENCES silver.sale_order_line(id)"
+    ]
+  },
+  "odoo_sim.stock_quant": {
+    "keys": [
+      "id"
+    ],
+    "columns": {
+      "id": "text NOT NULL",
+      "product_id": "text NOT NULL",
+      "location_id": "text NOT NULL",
+      "quantity": "numeric NOT NULL",
+      "as_of": "date NOT NULL"
+    },
+    "fk": [
+      "FOREIGN KEY (location_id) REFERENCES silver.stock_location(id)",
+      "FOREIGN KEY (product_id) REFERENCES silver.product_product(id)"
+    ]
+  }
+}

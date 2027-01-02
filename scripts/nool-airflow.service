@@ -1,0 +1,12 @@
+[Unit]
+Description=NOOL local Airflow scheduler
+[Service]
+Type=simple
+WorkingDirectory=%h/factory-data-platform
+ExecStartPre=/usr/bin/docker compose start postgres
+ExecStart=/bin/bash scripts/airflow_local.sh scheduler --skip-serve-logs
+Restart=on-failure
+RestartSec=30
+UMask=0077
+[Install]
+WantedBy=default.target

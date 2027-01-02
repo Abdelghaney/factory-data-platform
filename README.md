@@ -1,3 +1,9 @@
+> [Daily Odoo generation and Airflow schedule](docs/DAILY.md) · 03:15 Cairo. Manual DAG tests on the primary environment can now write completed days. Use isolated copies for simulation tests.
+
+[Gold model and operations](docs/GOLD.md) · [Silver](docs/SILVER.md)
+
+> **2027-01-02** [Central Odoo operations and governance](docs/CENTRAL.md) supersedes split-source instructions below. Do not run historical loaders or generators.
+
 # Factory Data Platform | دليل الفريق
 
 المشروع بيجمع بيانات مصنع نول من PostgreSQL وملفات Excel وبيحفظ التغييرات في Bronze داخل migration_db. التنفيذ الحالي يشمل Bronze وAudit وتحليل البيانات وتقييم الجودة. تم نشر 14 جدولًا في Silver، وبعدها يتم تجهيز مسودات Odoo للمراجعة.

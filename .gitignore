@@ -71,3 +71,7 @@ dbt/.user.yml
 # Local Odoo drafts and reconciliation with source records
 /data/odoo_export/
 /docs/ODOO_RECONCILIATION.md
+/data/odoo_sim_releases/
+
+.venv-airflow/
+.airflow-local/
